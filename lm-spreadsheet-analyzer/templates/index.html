@@ -1,0 +1,822 @@
+<!--templates/index.html-->
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI表格分析工具</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        /* 加载动画 */
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-left-color: #3498db;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        /* 提示信息 */
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 20px;
+            border-radius: 5px;
+            color: white;
+            font-weight: 500;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+            transform: translateX(200%);
+            transition: transform 0.3s ease;
+        }
+        
+        .notification.show {
+            transform: translateX(0);
+        }
+        
+        .notification.success {
+            background-color: #27ae60;
+        }
+        
+        .notification.error {
+            background-color: #e74c3c;
+        }
+        
+        .notification.info {
+            background-color: #3498db;
+        }
+        
+        /* 数据统计 */
+        .data-stats {
+            background-color: #f1f8ff;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+        
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        
+        .stat-label {
+            font-size: 0.9rem;
+            color: #7f8c8d;
+        }
+        
+        /* 示例提示 */
+        .example-hint {
+            background-color: #fff8e1;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 0 4px 4px 0;
+        }
+        
+        /* 按钮组 */
+        .button-group {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .button-group button {
+            margin: 0;
+        }
+    </style>
+</head>
+<body>
+    <!-- 通知消息 -->
+    <div class="notification" id="notification"></div>
+    
+    <div class="container">
+        <header>
+            <h1>AI表格分析工具</h1>
+            <p>上传您的数据，选择感兴趣的部分，让AI帮您分析</p>
+        </header>
+        
+        <main>
+            <!-- 文件上传区域 -->
+            <section class="upload-section">
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-content">
+                        <h3>上传CSV或Excel文件</h3>
+                        <p>支持 .csv, .xlsx, .xls 格式</p>
+                        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" style="display: none;">
+                        <button id="uploadButton">选择文件</button>
+                    </div>
+                </div>
+                <div class="loading" id="uploadLoading">
+                    <div class="spinner"></div>
+                    <p>文件上传中...</p>
+                </div>
+            </section>
+            
+            <!-- 筛选区域 -->
+            <section class="filter-section" id="filterSection" style="display: none;">
+                <h3>数据筛选</h3>
+                <div class="example-hint">
+                    <strong>提示：</strong>使用筛选功能可以快速找到符合条件的数据。例如：筛选"销售额"列包含"1000"的行。
+                </div>
+                <div class="filter-logic">
+                    <label>筛选条件逻辑关系：</label>
+                    <label><input type="radio" name="filterLogic" value="and" checked> 与 (AND)</label>
+                    <label><input type="radio" name="filterLogic" value="or"> 或 (OR)</label>
+                </div>
+                <div class="filters-container" id="filtersContainer">
+                    <!-- 筛选器将在这里动态添加 -->
+                </div>
+                <div class="button-group">
+                    <button class="add-filter-btn" id="addFilterBtn">添加筛选条件</button>
+                    <button id="applyFiltersBtn">应用筛选</button>
+                    <button id="clearFiltersBtn">清空筛选</button>
+                </div>
+            </section>
+            
+            <!-- 数据显示区域 -->
+            <section class="data-section" id="dataSection" style="display: none;">
+                <h2>数据预览</h2>
+                <div class="data-stats" id="dataStats">
+                    <div class="stat-item">
+                        <span class="stat-value" id="rowCount">0</span>
+                        <span class="stat-label">总行数</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value" id="columnCount">0</span>
+                        <span class="stat-label">总列数</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="stat-value" id="selectedCountValue">0</span>
+                        <span class="stat-label">已选择行数</span>
+                    </div>
+                </div>
+                <div class="loading" id="filterLoading">
+                    <div class="spinner"></div>
+                    <p>数据筛选中...</p>
+                </div>
+                <div class="table-container">
+                    <table id="dataTable">
+                        <thead id="tableHead"></thead>
+                        <tbody id="tableBody"></tbody>
+                    </table>
+                </div>
+                
+                <!-- 筛选控制 -->
+                <div class="filter-controls">
+                    <button id="selectDataButton">选择数据</button>
+                    <div class="selection-info" id="selectionInfo" style="display: none;">
+                        <span id="selectedCountText">已选择 0 行</span>
+                        <button id="resetSelection">重置选择</button>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- 子表重命名区域 -->
+            <section class="rename-section" id="renameSection" style="display: none;">
+                <h2>重命名列</h2>
+                <div class="example-hint">
+                    <strong>提示：</strong>可以为选中的列设置更易读的名称，便于后续分析。
+                </div>
+                <div class="rename-container" id="renameContainer"></div>
+                <button id="generateMarkdown">生成Markdown表格</button>
+            </section>
+            
+            <!-- Markdown和AI分析区域 -->
+            <section class="analysis-section" id="analysisSection" style="display: none;">
+                <div class="markdown-section">
+                    <h2>Markdown表格</h2>
+                    <textarea id="markdownOutput" readonly></textarea>
+                    <div class="button-group">
+                        <button id="copyMarkdown">复制Markdown</button>
+                        <button id="downloadMarkdown">下载Markdown</button>
+                    </div>
+                </div>
+                
+                <div class="ai-config-section">
+                    <h2>AI配置</h2>
+                    <div class="example-hint">
+                        <strong>提示：</strong>需要配置API密钥才能使用AI分析功能。可以使用OpenAI或其他兼容的API服务。
+                    </div>
+                    <div class="config-form">
+                        <div class="form-group">
+                            <label for="apiBaseUrl">API Base URL:</label>
+                            <input type="text" id="apiBaseUrl" placeholder="https://api.openai.com/v1" value="https://api.openai.com/v1">
+                        </div>
+                        <div class="form-group">
+                            <label for="apiKey">API Key:</label>
+                            <input type="password" id="apiKey" placeholder="输入您的API密钥">
+                        </div>
+                        <div class="form-group">
+                            <label for="model">模型:</label>
+                            <input type="text" id="model" placeholder="gpt-3.5-turbo" value="gpt-3.5-turbo">
+                        </div>
+                    </div>
+                    
+                    <h2>提示模板</h2>
+                    <div class="example-hint">
+                        <strong>示例模板：</strong>请分析以下表格数据：{table} 请提供详细的数据分析，包括趋势、异常值和关键洞察。
+                    </div>
+                    <textarea id="promptTemplate" placeholder="请输入您的提示模板，使用 {table} 作为表格占位符">请分析以下表格数据：
+
+{table}
+
+请提供详细的数据分析，包括趋势、异常值和关键洞察。</textarea>
+                    
+                    <div class="loading" id="analysisLoading">
+                        <div class="spinner"></div>
+                        <p>AI分析中，请稍候...</p>
+                    </div>
+                    <button id="analyzeButton">开始分析</button>
+                </div>
+                
+                <div class="ai-result-section" id="aiResultSection" style="display: none;">
+                    <h2>AI分析结果</h2>
+                    <div class="ai-result" id="aiResult"></div>
+                    <button id="copyAnalysis">复制分析结果</button>
+                </div>
+            </section>
+        </main>
+    </div>
+    
+    <script>
+        // 全局变量
+        let originalData = [];
+        let selectedRows = [];
+        let currentColumns = [];
+        let renamedColumns = {};
+        let filters = [];
+        
+        // DOM元素
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const uploadButton = document.getElementById('uploadButton');
+        const dataSection = document.getElementById('dataSection');
+        const tableHead = document.getElementById('tableHead');
+        const tableBody = document.getElementById('tableBody');
+        const selectDataButton = document.getElementById('selectDataButton');
+        const selectionInfo = document.getElementById('selectionInfo');
+        const selectedCountText = document.getElementById('selectedCountText');
+        const selectedCountValue = document.getElementById('selectedCountValue');
+        const resetSelection = document.getElementById('resetSelection');
+        const renameSection = document.getElementById('renameSection');
+        const renameContainer = document.getElementById('renameContainer');
+        const generateMarkdown = document.getElementById('generateMarkdown');
+        const markdownOutput = document.getElementById('markdownOutput');
+        const copyMarkdown = document.getElementById('copyMarkdown');
+        const downloadMarkdown = document.getElementById('downloadMarkdown');
+        const analysisSection = document.getElementById('analysisSection');
+        const promptTemplate = document.getElementById('promptTemplate');
+        const analyzeButton = document.getElementById('analyzeButton');
+        const aiResultSection = document.getElementById('aiResultSection');
+        const aiResult = document.getElementById('aiResult');
+        const copyAnalysis = document.getElementById('copyAnalysis');
+        const filterSection = document.getElementById('filterSection');
+        const filtersContainer = document.getElementById('filtersContainer');
+        const addFilterBtn = document.getElementById('addFilterBtn');
+        const applyFiltersBtn = document.getElementById('applyFiltersBtn');
+        const clearFiltersBtn = document.getElementById('clearFiltersBtn');
+        const notification = document.getElementById('notification');
+        const uploadLoading = document.getElementById('uploadLoading');
+        const filterLoading = document.getElementById('filterLoading');
+        const analysisLoading = document.getElementById('analysisLoading');
+        const rowCount = document.getElementById('rowCount');
+        const columnCount = document.getElementById('columnCount');
+        
+        // 事件监听器
+        uploadButton.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', handleFileUpload);
+        selectDataButton.addEventListener('click', toggleSelectionMode);
+        resetSelection.addEventListener('click', resetDataSelection);
+        generateMarkdown.addEventListener('click', createMarkdownTable);
+        copyMarkdown.addEventListener('click', copyMarkdownToClipboard);
+        downloadMarkdown.addEventListener('click', downloadMarkdownFile);
+        analyzeButton.addEventListener('click', analyzeWithAI);
+        copyAnalysis.addEventListener('click', copyAnalysisToClipboard);
+        addFilterBtn.addEventListener('click', addFilterRow);
+        applyFiltersBtn.addEventListener('click', applyFilters);
+        clearFiltersBtn.addEventListener('click', clearFilters);
+        
+        // 文件上传处理
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            // 显示加载状态
+            uploadArea.style.display = 'none';
+            uploadLoading.style.display = 'block';
+            
+            const formData = new FormData();
+            formData.append('file', file);
+            
+            fetch('/upload', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    showNotification('上传失败: ' + data.error, 'error');
+                    uploadArea.style.display = 'block';
+                    uploadLoading.style.display = 'none';
+                    return;
+                }
+                
+                originalData = data.data;
+                currentColumns = data.columns;
+                displayTable(originalData, currentColumns);
+                updateDataStats();
+                dataSection.style.display = 'block';
+                filterSection.style.display = 'block';
+                uploadLoading.style.display = 'none';
+                
+                // 显示后端返回的消息
+                if (data.message) {
+                    showNotification(data.message, 'success');
+                } else {
+                    showNotification('文件上传成功！', 'success');
+                }
+                
+                // 初始化第一个筛选器
+                addFilterRow();
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('上传失败，请重试', 'error');
+                uploadArea.style.display = 'block';
+                uploadLoading.style.display = 'none';
+            });
+        }
+        
+        // 显示表格数据
+        function displayTable(data, columns) {
+            // 清空表格
+            tableHead.innerHTML = '';
+            tableBody.innerHTML = '';
+            
+            // 创建表头
+            const headerRow = document.createElement('tr');
+            headerRow.innerHTML = '<th><input type="checkbox" id="selectAllRows"></th>'; // 全选列
+            
+            // 添加列选择复选框到表头
+            columns.forEach(col => {
+                const th = document.createElement('th');
+                th.innerHTML = `
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                        <input type="checkbox" class="column-checkbox" value="${col}" checked>
+                        <span>${col}</span>
+                    </div>
+                `;
+                headerRow.appendChild(th);
+            });
+            tableHead.appendChild(headerRow);
+            
+            // 创建表体
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.dataset.index = index;
+                
+                // 添加选择复选框
+                const selectCell = document.createElement('td');
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.dataset.index = index;
+                checkbox.addEventListener('change', handleRowSelection);
+                selectCell.appendChild(checkbox);
+                tr.appendChild(selectCell);
+                
+                // 添加数据列
+                columns.forEach(col => {
+                    const td = document.createElement('td');
+                    td.textContent = row[col] !== undefined ? row[col] : '';
+                    tr.appendChild(td);
+                });
+                
+                tableBody.appendChild(tr);
+            });
+            
+            // 添加全选行功能
+            const selectAllCheckbox = document.getElementById('selectAllRows');
+            if (selectAllCheckbox) {
+                selectAllCheckbox.addEventListener('change', function(e) {
+                    const checkboxes = document.querySelectorAll('#tableBody input[type="checkbox"]');
+                    checkboxes.forEach(cb => {
+                        cb.checked = e.target.checked;
+                        handleRowSelection({target: cb, dataset: cb.dataset});
+                    });
+                });
+            }
+        }
+        
+        // 添加筛选器行
+        function addFilterRow() {
+            const filterRow = document.createElement('div');
+            filterRow.className = 'filter-row';
+            
+            let columnOptions = '';
+            currentColumns.forEach(col => {
+                columnOptions += `<option value="${col}">${col}</option>`;
+            });
+            
+            filterRow.innerHTML = `
+                <select class="column-select">
+                    ${columnOptions}
+                </select>
+                <select class="operator-select">
+                    <option value="contains">包含</option>
+                    <option value="not_contains">不包含</option>
+                </select>
+                <input type="text" class="value-input" placeholder="输入筛选值">
+                <button class="remove-filter-btn">删除</button>
+            `;
+            
+            filtersContainer.appendChild(filterRow);
+            
+            // 为删除按钮添加事件监听器
+            const removeBtn = filterRow.querySelector('.remove-filter-btn');
+            removeBtn.addEventListener('click', function() {
+                if (filtersContainer.children.length > 1) {
+                    filtersContainer.removeChild(filterRow);
+                } else {
+                    showNotification('至少需要保留一个筛选条件', 'info');
+                }
+            });
+        }
+        
+        // 更新数据统计
+        function updateDataStats() {
+            rowCount.textContent = originalData.length;
+            columnCount.textContent = currentColumns.length;
+            selectedCountValue.textContent = selectedRows.length;
+        }
+        
+        // 处理行选择
+        function handleRowSelection(event) {
+            const index = parseInt(event.target.dataset.index);
+            const isChecked = event.target.checked;
+            
+            if (isChecked) {
+                if (!selectedRows.includes(index)) {
+                    selectedRows.push(index);
+                }
+            } else {
+                selectedRows = selectedRows.filter(i => i !== index);
+            }
+            
+            updateSelectionInfo();
+            updateDataStats();
+        }
+        
+        // 更新选择信息
+        function updateSelectionInfo() {
+            selectedCountText.textContent = `已选择 ${selectedRows.length} 行`;
+            selectedCountValue.textContent = selectedRows.length;
+            selectionInfo.style.display = selectedRows.length > 0 ? 'block' : 'none';
+            
+            // 如果有选择的行，显示重命名区域
+            if (selectedRows.length > 0) {
+                renameSection.style.display = 'block';
+                showRenameFields();
+            } else {
+                renameSection.style.display = 'none';
+            }
+        }
+        
+        // 显示重命名字段
+        function showRenameFields() {
+            renameContainer.innerHTML = '';
+            
+            // 获取选中的列
+            const selectedColumns = getSelectedColumns();
+            
+            selectedColumns.forEach(col => {
+                const div = document.createElement('div');
+                div.className = 'rename-field';
+                div.innerHTML = `
+                    <label>${col}:</label>
+                    <input type="text" data-original="${col}" value="${col}" placeholder="输入新列名">
+                `;
+                renameContainer.appendChild(div);
+            });
+        }
+        
+        // 获取选中的列
+        function getSelectedColumns() {
+            const columnCheckboxes = document.querySelectorAll('.column-checkbox:checked');
+            if (columnCheckboxes.length > 0) {
+                return Array.from(columnCheckboxes).map(cb => cb.value);
+            }
+            // 如果没有选中特定列，则返回所有列
+            return currentColumns;
+        }
+        
+        // 切换选择模式
+        function toggleSelectionMode() {
+            const checkboxes = document.querySelectorAll('#tableBody input[type="checkbox"]');
+            const isInSelectMode = selectDataButton.textContent === '选择数据';
+            
+            if (isInSelectMode) {
+                selectDataButton.textContent = '完成选择';
+                // 显示所有复选框
+                checkboxes.forEach(cb => {
+                    cb.parentElement.parentElement.style.display = '';
+                });
+            } else {
+                selectDataButton.textContent = '选择数据';
+                // 隐藏未选中的行
+                checkboxes.forEach(cb => {
+                    if (!cb.checked) {
+                        cb.parentElement.parentElement.style.display = 'none';
+                    }
+                });
+            }
+        }
+        
+        // 重置数据选择
+        function resetDataSelection() {
+            selectedRows = [];
+            const checkboxes = document.querySelectorAll('#tableBody input[type="checkbox"]');
+            checkboxes.forEach(cb => {
+                cb.checked = false;
+                cb.parentElement.parentElement.style.display = '';
+            });
+            updateSelectionInfo();
+            selectDataButton.textContent = '选择数据';
+        }
+        
+        // 创建Markdown表格
+        function createMarkdownTable() {
+            // 获取重命名的列名
+            renamedColumns = {};
+            const renameInputs = document.querySelectorAll('.rename-field input');
+            renameInputs.forEach(input => {
+                const originalName = input.dataset.original;
+                const newName = input.value || originalName;
+                renamedColumns[originalName] = newName;
+            });
+            
+            // 获取选中的数据和列
+            const selectedData = selectedRows.map(index => originalData[index]);
+            const selectedColumns = getSelectedColumns();
+            
+            if (selectedData.length === 0) {
+                alert('请先选择数据行');
+                return;
+            }
+            
+            if (selectedColumns.length === 0) {
+                alert('请至少选择一列');
+                return;
+            }
+            
+            // 生成Markdown表格
+            let markdown = '| ';
+            
+            // 表头
+            selectedColumns.forEach(col => {
+                markdown += `${renamedColumns[col] || col} | `;
+            });
+            markdown = markdown.trim() + '\n| ';
+            
+            // 分隔线
+            selectedColumns.forEach(() => {
+                markdown += '--- | ';
+            });
+            markdown = markdown.trim() + '\n';
+            
+            // 数据行
+            selectedData.forEach(row => {
+                markdown += '| ';
+                selectedColumns.forEach(col => {
+                    markdown += `${row[col] !== undefined ? row[col] : ''} | `;
+                });
+                markdown += '\n';
+            });
+            
+            markdownOutput.value = markdown.trim();
+            analysisSection.style.display = 'block';
+        }
+        
+        // 复制Markdown到剪贴板
+        function copyMarkdownToClipboard() {
+            if (!markdownOutput.value) {
+                showNotification('没有可复制的内容', 'info');
+                return;
+            }
+            
+            markdownOutput.select();
+            document.execCommand('copy');
+            showNotification('Markdown已复制到剪贴板', 'success');
+        }
+        
+        // 下载Markdown文件
+        function downloadMarkdownFile() {
+            if (!markdownOutput.value) {
+                showNotification('没有可下载的内容', 'info');
+                return;
+            }
+            
+            const blob = new Blob([markdownOutput.value], { type: 'text/markdown' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'table_data.md';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            showNotification('Markdown文件已下载', 'success');
+        }
+        
+        // 使用AI分析数据
+        function analyzeWithAI() {
+            if (!markdownOutput.value) {
+                showNotification('请先生成Markdown表格', 'info');
+                return;
+            }
+            
+            const apiKey = document.getElementById('apiKey').value;
+            if (!apiKey) {
+                showNotification('请输入API密钥', 'info');
+                return;
+            }
+            
+            const apiConfig = {
+                base_url: document.getElementById('apiBaseUrl').value,
+                api_key: apiKey,
+                model: document.getElementById('model').value
+            };
+            
+            const requestData = {
+                markdown_table: markdownOutput.value,
+                prompt_template: promptTemplate.value,
+                api_config: apiConfig
+            };
+            
+            // 显示加载状态
+            analysisLoading.style.display = 'block';
+            analyzeButton.disabled = true;
+            
+            fetch('/analyze', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(requestData)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    showNotification('分析失败: ' + data.error, 'error');
+                    analysisLoading.style.display = 'none';
+                    analyzeButton.disabled = false;
+                    return;
+                }
+                
+                aiResult.innerHTML = `<pre>${data.analysis}</pre>`;
+                aiResultSection.style.display = 'block';
+                analysisLoading.style.display = 'none';
+                analyzeButton.disabled = false;
+                
+                showNotification('AI分析完成！', 'success');
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('分析失败，请重试', 'error');
+                analysisLoading.style.display = 'none';
+                analyzeButton.disabled = false;
+            });
+        }
+        
+        // 复制分析结果到剪贴板
+        function copyAnalysisToClipboard() {
+            if (!aiResult.innerText) {
+                showNotification('没有可复制的内容', 'info');
+                return;
+            }
+            
+            const textArea = document.createElement('textarea');
+            textArea.value = aiResult.innerText;
+            document.body.appendChild(textArea);
+            textArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textArea);
+            
+            showNotification('分析结果已复制到剪贴板', 'success');
+        }
+        
+        // 显示通知消息
+        function showNotification(message, type) {
+            notification.textContent = message;
+            notification.className = 'notification ' + type;
+            notification.classList.add('show');
+            
+            setTimeout(() => {
+                notification.classList.remove('show');
+            }, 3000);
+        }
+        
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 初始化时添加一个筛选器
+            addFilterRow();
+        });
+        
+        // 应用筛选器
+        function applyFilters() {
+            // 收集所有筛选条件
+            const filterRows = document.querySelectorAll('.filter-row');
+            filters = [];
+            
+            filterRows.forEach(row => {
+                const column = row.querySelector('.column-select').value;
+                const operator = row.querySelector('.operator-select').value;
+                const value = row.querySelector('.value-input').value;
+                
+                if (value.trim() !== '') {
+                    filters.push({
+                        column: column,
+                        operator: operator,
+                        value: value
+                    });
+                }
+            });
+            
+            if (filters.length === 0) {
+                showNotification('请设置筛选条件', 'info');
+                return;
+            }
+            
+            // 获取逻辑关系
+            const logic = document.querySelector('input[name="filterLogic"]:checked').value;
+            
+            // 显示加载状态
+            filterLoading.style.display = 'block';
+            
+            // 发送到后端进行筛选
+            fetch('/filter', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ filters: filters, logic: logic })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    showNotification('筛选失败: ' + data.error, 'error');
+                    filterLoading.style.display = 'none';
+                    return;
+                }
+                
+                originalData = data.data;
+                displayTable(originalData, currentColumns);
+                resetDataSelection();
+                updateDataStats();
+                filterLoading.style.display = 'none';
+                
+                // 显示后端返回的消息
+                if (data.message) {
+                    showNotification(data.message, 'success');
+                } else {
+                    showNotification(`筛选完成，找到 ${originalData.length} 条记录`, 'success');
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                showNotification('筛选失败，请重试', 'error');
+                filterLoading.style.display = 'none';
+            });
+        }
+        
+        // 清空筛选器
+        function clearFilters() {
+            filtersContainer.innerHTML = '';
+            addFilterRow();
+            showNotification('筛选条件已清空', 'info');
+        }
+    </script>
+</body>
+</html>

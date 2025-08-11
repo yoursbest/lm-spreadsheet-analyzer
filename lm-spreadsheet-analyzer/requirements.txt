@@ -1,0 +1,7 @@
+#requirements.txt
+flask
+pandas
+openpyxl
+uvicorn
+openai
+python-multipart
